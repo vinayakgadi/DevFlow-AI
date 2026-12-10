@@ -1,0 +1,51 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Production build outputs & TypeScript caches
+dist/
+build/
+out/
+.vite/
+.vercel/
+coverage/
+.nyc_output/
+*.tsbuildinfo
+
+# Environment variables (NEVER commit secrets; keep *.env.example templates)
+.env
+.env.*
+*.env
+!.env.example
+!**/.env.example
+
+# Private keys, certificates & secret key files
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*private-key*
+
+# Local database storage, uploads & logs
+postgres-data/
+db-data/
+uploads/
+backend/uploads/
+backend/prisma/*.db
+backend/prisma/*.db-journal
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Editor / OS configuration
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db

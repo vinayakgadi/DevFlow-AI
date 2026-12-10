@@ -1,0 +1,779 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  LEAD
+  DEVELOPER
+  VIEWER
+}
+
+enum OrgRole {
+  SUPER_ADMIN
+  PROJECT_MANAGER
+  TEAM_LEAD
+  DEVELOPER
+}
+
+enum ProjectStatus {
+  PLANNING
+  ACTIVE
+  ON_HOLD
+  PAUSED
+  COMPLETED
+  ARCHIVED
+}
+
+enum SprintStatus {
+  PLANNED
+  ACTIVE
+  COMPLETED
+}
+
+enum TaskStatus {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  DONE
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum IssueSeverity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum IssuePriority {
+  URGENT
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum IssueStatus {
+  OPEN
+  IN_PROGRESS
+  IN_REVIEW
+  RESOLVED
+  CLOSED
+  REOPENED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+}
+
+enum AIOperationType {
+  CHAT
+  TASK_GENERATION
+  ISSUE_ANALYSIS
+  TEST_CASE_GENERATION
+  SPRINT_SUMMARY
+  PROJECT_RISK_ANALYSIS
+}
+
+enum GitHubInstallationStatus {
+  ACTIVE
+  DISCONNECTED
+  REVOKED
+  EXPIRED
+}
+
+enum GitHubPRStatus {
+  OPEN
+  MERGED
+  CLOSED
+}
+
+enum GitHubLinkType {
+  BRANCH
+  PULL_REQUEST
+}
+
+enum NotificationType {
+  TASK_ASSIGNED
+  TASK_STATUS_UPDATED
+  TASK_DUE_SOON
+  TASK_OVERDUE
+  PROJECT_INVITATION
+  PROJECT_MEMBER_ADDED
+  COMMENT_MENTION
+  ISSUE_ASSIGNED
+  SPRINT_STARTED
+  SPRINT_COMPLETED
+  GITHUB_PR_LINKED
+}
+
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  passwordHash String
+  name         String
+  role         UserRole  @default(DEVELOPER)
+  isSuperAdmin Boolean   @default(false)
+  avatarUrl    String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  memberships         OrganizationMember[]
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  managedProjects     Project[]            @relation("ProjectManager")
+  projectMemberships  ProjectMember[]
+  createdTasks        Task[]               @relation("TaskCreator")
+  assignedTasks       Task[]               @relation("TaskAssignee")
+  taskComments        TaskComment[]
+  activities          ActivityLog[]
+  sentInvitations     OrganizationInvitation[] @relation("SentInvitations")
+  acceptedInvitations OrganizationInvitation[] @relation("AcceptedInvitations")
+  reportedIssues      Issue[]                  @relation("IssueReporter")
+  assignedIssues      Issue[]                  @relation("IssueAssignee")
+  issueComments       IssueComment[]
+  uploadedAttachments IssueAttachment[]
+  aiConversations     AIConversation[]
+  aiInteractions      AIInteraction[]
+  githubInstallations GitHubInstallation[] @relation("GitHubConnector")
+  connectedRepositories GitHubRepository[] @relation("RepositoryConnector")
+  createdGitHubLinks  GitHubTaskLink[]     @relation("GitHubLinkCreator")
+  notifications       Notification[]       @relation("NotificationRecipient")
+  notificationPreference NotificationPreference?
+
+  @@index([email])
+  @@map("users")
+}
+
+model Organization {
+  id          String   @id @default(uuid())
+  name        String
+  slug        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members     OrganizationMember[]
+  projects    Project[]
+  activities  ActivityLog[]
+  invitations OrganizationInvitation[]
+  aiConversations AIConversation[]
+  aiInteractions  AIInteraction[]
+  githubInstallations GitHubInstallation[]
+  githubRepositories  GitHubRepository[]
+  githubTaskLinks     GitHubTaskLink[]
+  notifications       Notification[]
+
+  @@index([slug])
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id             String   @id @default(uuid())
+  organizationId String
+  userId         String
+  role           OrgRole  @default(DEVELOPER)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+  @@index([userId])
+  @@map("organization_members")
+}
+
+model RefreshToken {
+  id                  String    @id @default(uuid())
+  tokenHash           String    @unique
+  userId              String
+  expiresAt           DateTime
+  revokedAt           DateTime?
+  replacedByTokenHash String?
+  createdAt           DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tokenHash])
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  tokenHash String    @unique
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tokenHash])
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+model Project {
+  id             String        @id @default(uuid())
+  key            String        // Unique key within organization (e.g. "DEV", "ALPHA")
+  name           String
+  description    String?
+  repositoryUrl  String?
+  status         ProjectStatus @default(ACTIVE)
+  startDate      DateTime?
+  targetDate     DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  projectManagerId String
+  projectManager   User        @relation("ProjectManager", fields: [projectManagerId], references: [id], onDelete: Restrict)
+
+  members         ProjectMember[]
+  tasks           Task[]
+  sprints         Sprint[]
+  issues          Issue[]
+  activities      ActivityLog[]
+  aiConversations AIConversation[]
+  aiInteractions  AIInteraction[]
+  githubRepositories GitHubRepository[]
+  githubTaskLinks    GitHubTaskLink[]
+
+  @@unique([organizationId, key])
+  @@index([organizationId])
+  @@index([projectManagerId])
+  @@map("projects")
+}
+
+model ProjectMember {
+  id        String   @id @default(uuid())
+  projectId String
+  userId    String
+  joinedAt  DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([projectId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+model Sprint {
+  id        String       @id @default(uuid())
+  name      String
+  goal      String?
+  status    SprintStatus @default(PLANNED)
+  startDate DateTime?
+  endDate   DateTime?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  tasks          Task[]
+  activities     ActivityLog[]
+  aiInteractions AIInteraction[]
+
+  @@index([projectId])
+  @@index([status])
+  @@map("sprints")
+}
+
+model Task {
+  id          String       @id @default(uuid())
+  taskKey     String       // e.g. "DEV-1", "DEV-2"
+  title       String
+  description String?
+  status      TaskStatus   @default(TODO)
+  priority    TaskPriority @default(MEDIUM)
+  storyPoints Int?
+  dueDate     DateTime?
+  completedAt DateTime?
+  order       Float        @default(0) // Kanban column ordering
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  creatorId String
+  creator   User    @relation("TaskCreator", fields: [creatorId], references: [id], onDelete: Restrict)
+
+  assigneeId String?
+  assignee   User?   @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+
+  sprintId String?
+  sprint   Sprint? @relation(fields: [sprintId], references: [id], onDelete: SetNull)
+
+  comments       TaskComment[]
+  activities     ActivityLog[]
+  aiInteractions AIInteraction[]
+  githubLinks    GitHubTaskLink[]
+
+  @@unique([projectId, taskKey])
+  @@index([projectId])
+  @@index([projectId, status])
+  @@index([sprintId])
+  @@index([assigneeId])
+  @@index([status])
+  @@index([dueDate])
+  @@index([createdAt])
+  @@map("tasks")
+}
+
+model TaskComment {
+  id        String   @id @default(uuid())
+  taskId    String
+  userId    String
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@index([userId])
+  @@map("task_comments")
+}
+
+model ActivityLog {
+  id             String   @id @default(uuid())
+  organizationId String
+  projectId      String?
+  taskId         String?
+  sprintId       String?
+  issueId        String?
+  userId         String
+  action         String
+  details        String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task         Task?        @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  sprint       Sprint?      @relation(fields: [sprintId], references: [id], onDelete: Cascade)
+  issue        Issue?       @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([organizationId, createdAt])
+  @@index([projectId])
+  @@index([taskId])
+  @@index([issueId])
+  @@index([createdAt])
+  @@map("activity_logs")
+}
+
+model SystemHealthLog {
+  id        String   @id @default(uuid())
+  timestamp DateTime @default(now())
+  status    String
+  message   String?
+
+  @@map("system_health_logs")
+}
+
+model OrganizationInvitation {
+  id             String           @id @default(uuid())
+  organizationId String
+  email          String
+  role           OrgRole          @default(DEVELOPER)
+  tokenHash      String           @unique
+  status         InvitationStatus @default(PENDING)
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  revokedAt      DateTime?
+  invitedById    String
+  acceptedById   String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitedBy    User         @relation("SentInvitations", fields: [invitedById], references: [id], onDelete: Cascade)
+  acceptedBy   User?        @relation("AcceptedInvitations", fields: [acceptedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([email])
+  @@index([tokenHash])
+  @@index([status])
+  @@map("organization_invitations")
+}
+
+model Issue {
+  id                String        @id @default(uuid())
+  issueKey          String        // e.g. "CORE-BUG-1"
+  title             String
+  description       String        @db.Text
+  severity          IssueSeverity @default(MEDIUM)
+  priority          IssuePriority @default(MEDIUM)
+  status            IssueStatus   @default(OPEN)
+  environment       String?
+  browser           String?
+  operatingSystem   String?
+  stepsToReproduce  String?       @db.Text
+  expectedResult    String?       @db.Text
+  actualResult      String?       @db.Text
+  resolutionDetails String?       @db.Text
+  resolvedAt        DateTime?
+  closedAt          DateTime?
+  reopenedAt        DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  reporterId String
+  reporter   User   @relation("IssueReporter", fields: [reporterId], references: [id], onDelete: Restrict)
+
+  assigneeId String?
+  assignee   User?  @relation("IssueAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+
+  comments       IssueComment[]
+  attachments    IssueAttachment[]
+  activities     ActivityLog[]
+  aiInteractions AIInteraction[]
+  githubLinks    GitHubTaskLink[]
+
+  @@unique([projectId, issueKey])
+  @@index([projectId])
+  @@index([projectId, status])
+  @@index([status])
+  @@index([severity])
+  @@index([priority])
+  @@index([reporterId])
+  @@index([assigneeId])
+  @@index([createdAt])
+  @@map("issues")
+}
+
+model IssueComment {
+  id                  String   @id @default(uuid())
+  issueId             String
+  userId              String
+  content             String   @db.Text
+  isInvestigationNote Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([issueId])
+  @@index([userId])
+  @@map("issue_comments")
+}
+
+model IssueAttachment {
+  id         String   @id @default(uuid())
+  issueId    String
+  uploaderId String
+  fileName   String
+  storageKey String
+  mimeType   String
+  fileSize   Int
+  createdAt  DateTime @default(now())
+
+  issue    Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  uploader User  @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+
+  @@index([issueId])
+  @@index([uploaderId])
+  @@map("issue_attachments")
+}
+
+model AIConversation {
+  id             String   @id @default(uuid())
+  title          String
+  userId         String
+  organizationId String
+  projectId      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project?        @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  interactions AIInteraction[]
+
+  @@index([userId])
+  @@index([organizationId])
+  @@index([projectId])
+  @@map("ai_conversations")
+}
+
+model AIInteraction {
+  id               String          @id @default(uuid())
+  userId           String
+  organizationId   String
+  projectId        String?
+  issueId          String?
+  sprintId         String?
+  taskId           String?
+  conversationId   String?
+  operationType    AIOperationType
+  inputMetadata    Json?
+  generatedResult  Json
+  model            String
+  promptTokens     Int?
+  completionTokens Int?
+  totalTokens      Int?
+  createdAt        DateTime        @default(now())
+
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project?        @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  issue        Issue?          @relation(fields: [issueId], references: [id], onDelete: SetNull)
+  sprint       Sprint?         @relation(fields: [sprintId], references: [id], onDelete: SetNull)
+  task         Task?           @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  conversation AIConversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([organizationId])
+  @@index([projectId])
+  @@index([conversationId])
+  @@index([operationType])
+  @@index([createdAt])
+  @@map("ai_interactions")
+}
+
+model GitHubInstallation {
+  id                     String                   @id @default(uuid())
+  organizationId         String
+  connectedById          String
+  installationExternalId String
+  accountLogin           String
+  accountType            String                   @default("User")
+  accountAvatarUrl       String?
+  accountHtmlUrl         String?
+  permissions            Json?
+  encryptedAccessToken   String?                  @db.Text
+  tokenExpiresAt         DateTime?
+  status                 GitHubInstallationStatus @default(ACTIVE)
+  lastSyncedAt           DateTime?
+  createdAt              DateTime                 @default(now())
+  updatedAt              DateTime                 @updatedAt
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  connectedBy  User               @relation("GitHubConnector", fields: [connectedById], references: [id], onDelete: Cascade)
+  repositories GitHubRepository[]
+
+  @@unique([organizationId, installationExternalId])
+  @@index([organizationId])
+  @@index([connectedById])
+  @@index([status])
+  @@map("github_installations")
+}
+
+model GitHubRepository {
+  id             String    @id @default(uuid())
+  organizationId String
+  projectId      String
+  installationId String
+  githubRepoId   String
+  name           String
+  fullName       String
+  owner          String
+  description    String?   @db.Text
+  htmlUrl        String
+  defaultBranch  String    @default("main")
+  visibility     String    @default("private")
+  isPrivate      Boolean   @default(true)
+  connectedById  String
+  lastSyncedAt   DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  installation GitHubInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  connectedBy  User               @relation("RepositoryConnector", fields: [connectedById], references: [id], onDelete: Cascade)
+  commits      GitHubCommit[]
+  pullRequests GitHubPullRequest[]
+  taskLinks    GitHubTaskLink[]
+
+  @@unique([projectId, githubRepoId])
+  @@unique([organizationId, githubRepoId])
+  @@index([organizationId])
+  @@index([projectId])
+  @@index([installationId])
+  @@index([fullName])
+  @@map("github_repositories")
+}
+
+model GitHubCommit {
+  id              String   @id @default(uuid())
+  repositoryId    String
+  sha             String
+  message         String   @db.Text
+  authorName      String
+  authorEmail     String?
+  authorLogin     String?
+  authorAvatarUrl String?
+  branch          String?
+  htmlUrl         String
+  committedAt     DateTime
+  createdAt       DateTime @default(now())
+
+  repository GitHubRepository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@unique([repositoryId, sha])
+  @@index([repositoryId])
+  @@index([committedAt])
+  @@map("github_commits")
+}
+
+model GitHubPullRequest {
+  id              String         @id @default(uuid())
+  repositoryId    String
+  githubPrId      String
+  number          Int
+  title           String
+  body            String?        @db.Text
+  status          GitHubPRStatus @default(OPEN)
+  authorLogin     String
+  authorAvatarUrl String?
+  sourceBranch    String
+  targetBranch    String
+  htmlUrl         String
+  draft           Boolean        @default(false)
+  mergedAt        DateTime?
+  closedAt        DateTime?
+  githubCreatedAt DateTime
+  githubUpdatedAt DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  repository GitHubRepository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  taskLinks  GitHubTaskLink[]
+
+  @@unique([repositoryId, number])
+  @@index([repositoryId])
+  @@index([status])
+  @@map("github_pull_requests")
+}
+
+model GitHubTaskLink {
+  id             String         @id @default(uuid())
+  organizationId String
+  projectId      String
+  repositoryId   String
+  taskId         String?
+  issueId        String?
+  pullRequestId  String?
+  linkType       GitHubLinkType
+  branchName     String?
+  branchUrl      String?
+  createdById    String
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  repository   GitHubRepository   @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  task         Task?              @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  issue        Issue?             @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  pullRequest  GitHubPullRequest? @relation(fields: [pullRequestId], references: [id], onDelete: SetNull)
+  createdBy    User               @relation("GitHubLinkCreator", fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, repositoryId, linkType, branchName])
+  @@unique([taskId, pullRequestId])
+  @@unique([issueId, pullRequestId])
+  @@index([organizationId])
+  @@index([projectId])
+  @@index([repositoryId])
+  @@index([taskId])
+  @@index([issueId])
+  @@map("github_task_links")
+}
+
+model GitHubWebhookEvent {
+  id                 String   @id @default(uuid())
+  deliveryId         String   @unique
+  eventType          String
+  action             String?
+  repositoryFullName String?
+  organizationId     String?
+  payloadHash        String
+  status             String   @default("PROCESSED")
+  errorMessage       String?
+  processedAt        DateTime @default(now())
+
+  @@index([eventType])
+  @@index([repositoryFullName])
+  @@index([processedAt])
+  @@map("github_webhook_events")
+}
+
+model Notification {
+  id             String           @id @default(uuid())
+  userId         String
+  organizationId String?
+  type           NotificationType
+  title          String
+  message        String           @db.Text
+  isRead         Boolean          @default(false)
+  readAt         DateTime?
+  isDeleted      Boolean          @default(false)
+  projectId      String?
+  taskId         String?
+  issueId        String?
+  sprintId       String?
+  linkUrl        String?
+  dedupeKey      String?
+  metadata       Json?
+  createdAt      DateTime         @default(now())
+
+  user         User          @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, isDeleted, isRead])
+  @@index([userId, createdAt])
+  @@index([organizationId])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id                String   @id @default(uuid())
+  userId            String   @unique
+  inAppEnabled      Boolean  @default(true)
+  taskAssigned      Boolean  @default(true)
+  taskStatusUpdated Boolean  @default(true)
+  taskDueReminder   Boolean  @default(true)
+  projectMembership Boolean  @default(true)
+  mentions          Boolean  @default(true)
+  issueAssigned     Boolean  @default(true)
+  sprintEvents      Boolean  @default(true)
+  githubPrLinked    Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
